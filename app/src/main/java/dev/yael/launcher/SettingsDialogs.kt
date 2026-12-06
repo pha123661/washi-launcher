@@ -23,6 +23,7 @@ class YaelSettingsDialog(private val host: MainActivity) : Dialog(host, R.style.
 
     private lateinit var rootLayout: LinearLayout
     private lateinit var contentContainer: LinearLayout
+    private var lastIsDefault = false
 
     private val night get() = host.isNightMode()
     private val paper get() = if (night) Color.BLACK else Color.WHITE
@@ -44,7 +45,10 @@ class YaelSettingsDialog(private val host: MainActivity) : Dialog(host, R.style.
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideBars()
+        if (hasFocus) {
+            hideBars()
+            if (lastIsDefault != host.isDefaultLauncher()) refresh()
+        }
     }
 
     private fun hideBars() {
@@ -108,9 +112,28 @@ class YaelSettingsDialog(private val host: MainActivity) : Dialog(host, R.style.
         contentContainer.addView(View(host).apply {
             setBackgroundColor(ink)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 2).apply {
-                bottomMargin = dp(18)
+                bottomMargin = dp(16)
             }
         })
+
+        lastIsDefault = host.isDefaultLauncher()
+        if (!lastIsDefault) {
+            contentContainer.addView(Button(host).apply {
+                text = "設為預設桌面"
+                setTextColor(paper)
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                isAllCaps = false
+                background = borderBg(true)
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                minHeight = 0
+                minimumHeight = 0
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(dp(2), 0, dp(2), dp(16))
+                }
+                setOnClickListener { host.requestDefaultLauncher() }
+            })
+        }
 
         addSectionTitle("外觀與顯示")
         val r1 = horizontalRow(0)

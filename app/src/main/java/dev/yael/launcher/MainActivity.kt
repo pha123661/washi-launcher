@@ -2,10 +2,12 @@ package dev.yael.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -59,12 +61,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_PICK_ICON = 1001
         private const val REQ_AUTO_SYNC = 1002
-        private val INITIAL_SEED_PACKAGES = listOf(
-            "io.legado.app.release",
-            "com.qidian.QDReader",
-            "app.mihon",
-            "info.plateaukao.einkbro"
-        )
+        private const val REQ_ROLE_HOME = 1003
     }
 
     private lateinit var store: ConfigStore
@@ -248,10 +245,13 @@ class MainActivity : Activity() {
 
     private fun seedInitialConfig() {
         val all = catalog.loadAll(forceRefresh = true)
-        val seeded = INITIAL_SEED_PACKAGES.mapNotNull { pkg ->
-            all.firstOrNull { it.packageName == pkg }?.let { PinnedSlot(component = it.flatKey) }
-        }
         val packs = IconPackCodec.discoverIconPacks(this)
+        val packPkgs = packs.map { it.packageName }.toSet()
+        val userApps = all
+            .filter { !it.isSystemApp && it.packageName !in packPkgs }
+            .sortedByDescending { it.firstInstallTime }
+            .take(4)
+        val seeded = userApps.map { PinnedSlot(component = it.flatKey) }
         val defaultPack = packs.firstOrNull { it.packageName == YaelConfig.DEFAULT_ICON_PACK }?.packageName
             ?: packs.firstOrNull { it.packageName.contains("arcticons", ignoreCase = true) }?.packageName
             ?: packs.firstOrNull()?.packageName
@@ -390,6 +390,30 @@ class MainActivity : Activity() {
         if (!ok) {
             broadsheet.clearPress()
             notifyError("無法開啟程式")
+        }
+    }
+
+    fun isDefaultLauncher(): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == packageName
+    }
+
+    fun requestDefaultLauncher() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                @Suppress("DEPRECATION")
+                startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), REQ_ROLE_HOME)
+                return
+            }
+        }
+        val opened = runCatching {
+            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
         }
     }
 

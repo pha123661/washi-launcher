@@ -2,6 +2,7 @@ package dev.yael.launcher
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.icu.text.Collator
 import android.icu.util.ULocale
@@ -12,7 +13,8 @@ data class AppEntry(
     val component: ComponentName,
     val packageName: String,
     val label: String,
-    val firstInstallTime: Long = 0L
+    val firstInstallTime: Long = 0L,
+    val isSystemApp: Boolean = false
 ) {
     val flatKey: String get() = component.flattenToShortString()
 }
@@ -33,12 +35,14 @@ class AppCatalog(context: Context) {
             .filter { it.componentName.packageName != selfPkg }
             .map { info ->
                 val pkg = info.componentName.packageName
-                val installedAt = runCatching { pm.getPackageInfo(pkg, 0).firstInstallTime }.getOrDefault(0L)
+                val pkgInfo = runCatching { pm.getPackageInfo(pkg, 0) }.getOrNull()
+                val isSys = ((pkgInfo?.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM) != 0
                 AppEntry(
                     component = info.componentName,
                     packageName = pkg,
                     label = info.label?.toString()?.trim().orEmpty().ifEmpty { pkg },
-                    firstInstallTime = installedAt
+                    firstInstallTime = pkgInfo?.firstInstallTime ?: 0L,
+                    isSystemApp = isSys
                 )
             }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }

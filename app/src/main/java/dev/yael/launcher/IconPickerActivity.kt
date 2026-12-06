@@ -19,8 +19,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
@@ -132,13 +130,7 @@ class IconPickerActivity : Activity() {
     }
 
     private fun applyFullScreen() {
-        window.setDecorFitsSystemWindows(false)
-        window.statusBarColor = paper
-        window.navigationBarColor = paper
-        window.insetsController?.let { c ->
-            c.hide(WindowInsets.Type.systemBars())
-            c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        applyImmersiveFullScreen(window, paper)
     }
 
     private fun runAutoSync() {

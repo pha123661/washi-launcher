@@ -59,6 +59,7 @@ class BroadsheetView(
 ) : View(context) {
 
     private var nightMode = false
+    private var flashBlack = false
     private var masthead = MastheadState()
     private var slots: List<RenderSlot> = emptyList()
     private var colophon: List<ColophonButton> = emptyList()
@@ -148,6 +149,15 @@ class BroadsheetView(
         }
     }
 
+    fun flashSoftwareRefresh() {
+        flashBlack = true
+        invalidate()
+        postDelayed({
+            flashBlack = false
+            invalidate()
+        }, 180)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         recomputeGeometry(w, h)
@@ -194,6 +204,10 @@ class BroadsheetView(
     override fun onDraw(canvas: Canvas) {
         val paper = paperColor()
         val ink = inkColor()
+        if (flashBlack) {
+            canvas.drawColor(ink)
+            return
+        }
         canvas.drawColor(paper)
         drawMasthead(canvas, ink)
         drawEditorialGrid(canvas, paper, ink)

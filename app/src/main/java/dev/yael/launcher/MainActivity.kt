@@ -16,16 +16,44 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.KeyEvent
+import android.view.View
+import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.EditText
 import android.widget.Toast
 import java.io.FileDescriptor
 import java.io.PrintWriter
+
+fun applyImmersiveFullScreen(window: Window?, bgColor: Int? = null) {
+    if (window == null) return
+    if (bgColor != null) {
+        window.statusBarColor = bgColor
+        window.navigationBarColor = bgColor
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        window.setDecorFitsSystemWindows(false)
+        window.insetsController?.let { c ->
+            c.hide(WindowInsets.Type.systemBars())
+            c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+            )
+    }
+}
 
 class MainActivity : Activity() {
     companion object {
@@ -227,7 +255,17 @@ class MainActivity : Activity() {
         val defaultPack = packs.firstOrNull { it.packageName == YaelConfig.DEFAULT_ICON_PACK }?.packageName
             ?: packs.firstOrNull { it.packageName.contains("arcticons", ignoreCase = true) }?.packageName
             ?: packs.firstOrNull()?.packageName
-        config = config.copy(pinned = seeded, globalIconPack = defaultPack, initialized = true)
+        val defaultColophon = if (hardware.capabilities.hasMoanLed && hardware.capabilities.suPath != null) {
+            listOf(UtilityId.FULL_REFRESH, UtilityId.FRONTLIGHT, UtilityId.WIFI)
+        } else {
+            listOf(UtilityId.FULL_REFRESH, UtilityId.POLARITY, UtilityId.WIFI)
+        }
+        config = config.copy(
+            pinned = seeded,
+            colophon = defaultColophon,
+            globalIconPack = defaultPack,
+            initialized = true
+        )
         store.save(config)
     }
 
@@ -255,13 +293,7 @@ class MainActivity : Activity() {
 
     private fun applySystemBars() {
         val bg = if (config.nightMode) Color.BLACK else Color.WHITE
-        window.setDecorFitsSystemWindows(false)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
-        window.insetsController?.let { c ->
-            c.hide(WindowInsets.Type.systemBars())
-            c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        applyImmersiveFullScreen(window, bg)
     }
 
     private fun activePreset(): FrontlightPreset {
@@ -413,8 +445,12 @@ class MainActivity : Activity() {
 
     private fun handleUtilityTap(@Suppress("UNUSED_PARAMETER") slotIdx: Int, utility: UtilityId) {
         when (utility) {
-            UtilityId.FULL_REFRESH -> hardware.fullRefresh { notifyError(it) }
+            UtilityId.FULL_REFRESH -> hardware.fullRefresh { broadsheet.flashSoftwareRefresh() }
             UtilityId.FRONTLIGHT -> {
+                if (!hardware.capabilities.hasMoanLed || hardware.capabilities.suPath == null) {
+                    runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+                    return
+                }
                 val list = config.frontlightPresets.ifEmpty { YaelConfig.DEFAULT_FRONTLIGHT_PRESETS }
                 val next = (config.frontlightStep + 1) % list.size
                 selectFrontlightPreset(next)
@@ -431,20 +467,17 @@ class MainActivity : Activity() {
 
     private fun handleUtilityLongPress(slotIdx: Int, utility: UtilityId) {
         when (utility) {
-            UtilityId.FRONTLIGHT -> FrontlightDialog(this).show()
+            UtilityId.FRONTLIGHT -> {
+                if (hardware.capabilities.hasMoanLed && hardware.capabilities.suPath != null) {
+                    FrontlightDialog(this).show()
+                } else {
+                    runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+                }
+            }
             UtilityId.WIFI -> runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
-            UtilityId.FULL_REFRESH, UtilityId.POLARITY -> openMoaanOrDisplaySettings()
-            UtilityId.SLEEP -> runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+            UtilityId.FULL_REFRESH, UtilityId.POLARITY, UtilityId.SLEEP ->
+                runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
             UtilityId.NONE -> showUtilitySlotPicker(slotIdx) {}
-        }
-    }
-
-    private fun openMoaanOrDisplaySettings() {
-        val moanIntent = packageManager.getLaunchIntentForPackage("com.moan.setting")
-        if (moanIntent != null) {
-            runCatching { startActivity(moanIntent) }
-        } else {
-            runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
         }
     }
 

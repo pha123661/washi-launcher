@@ -3,6 +3,7 @@ package dev.yael.launcher
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -77,7 +78,7 @@ class HardwareBridge(context: Context) {
         }
     }
 
-    fun fullRefresh(onError: (String) -> Unit = {}) {
+    fun fullRefresh(onFallbackFlash: () -> Unit = {}) {
         executor.execute {
             val t0 = System.currentTimeMillis()
             val ok = try {
@@ -96,8 +97,7 @@ class HardwareBridge(context: Context) {
                 record("fullRefresh(eink) ok ${System.currentTimeMillis() - t0}ms")
                 return@execute
             }
-            val rootOk = runRoot("setprop sys.eink.one_full_mode_timeline $((RANDOM%90+10))")
-            if (!rootOk) mainHandler.post { onError("不支援硬體全刷") }
+            mainHandler.post { onFallbackFlash() }
         }
     }
 
@@ -147,7 +147,12 @@ class HardwareBridge(context: Context) {
             val ok = runRoot(cmd)
             mainHandler.post {
                 if (!ok) {
-                    runCatching { activityContext.startActivity(Intent(Settings.Panel.ACTION_WIFI)) }
+                    val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        Settings.Panel.ACTION_WIFI
+                    } else {
+                        Settings.ACTION_WIFI_SETTINGS
+                    }
+                    runCatching { activityContext.startActivity(Intent(action)) }
                 }
                 onDone()
             }

@@ -10,11 +10,11 @@ import org.json.JSONObject
 import java.io.File
 
 enum class UtilityId(val label: String, val longPressHint: String) {
-    FULL_REFRESH("全刷", "長按：墨案設定"),
+    FULL_REFRESH("全刷", "長按：顯示設定"),
     FRONTLIGHT("前光", "長按：亮度與色溫"),
     WIFI("Wi-Fi", "長按：Wi-Fi 設定"),
     SLEEP("休眠", "長按：休眠與顯示"),
-    POLARITY("反白", "長按：墨案設定"),
+    POLARITY("反白", "長按：顯示設定"),
     NONE("留空", "不顯示於底欄");
 
     companion object {

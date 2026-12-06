@@ -11,8 +11,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -34,10 +32,8 @@ class YaelSettingsDialog(private val host: MainActivity) : Dialog(host, R.style.
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(buildShell())
-        window?.let { w ->
-            w.setDecorFitsSystemWindows(false)
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
+        window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        applyImmersiveFullScreen(window, paper)
         refresh()
     }
 
@@ -52,14 +48,7 @@ class YaelSettingsDialog(private val host: MainActivity) : Dialog(host, R.style.
     }
 
     private fun hideBars() {
-        window?.let { w ->
-            w.statusBarColor = paper
-            w.navigationBarColor = paper
-            w.insetsController?.let { c ->
-                c.hide(WindowInsets.Type.systemBars())
-                c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        }
+        applyImmersiveFullScreen(window, paper)
     }
 
     private fun buildShell(): LinearLayout {
@@ -361,10 +350,8 @@ class KeyRecorderDialog(
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(buildBackdrop())
-        window?.let { w ->
-            w.setDecorFitsSystemWindows(false)
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
+        window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        applyImmersiveFullScreen(window)
         renderCaptureState()
     }
 
@@ -389,10 +376,7 @@ class KeyRecorderDialog(
     }
 
     private fun hideBars() {
-        window?.insetsController?.let { c ->
-            c.hide(WindowInsets.Type.systemBars())
-            c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        applyImmersiveFullScreen(window)
     }
 
     private fun buildBackdrop(): FrameLayout {
@@ -591,10 +575,8 @@ class FrontlightDialog(
         curWarmth = active.warmth
 
         setContentView(buildBackdrop())
-        window?.let { w ->
-            w.setDecorFitsSystemWindows(false)
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
+        window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        applyImmersiveFullScreen(window)
         refreshPresets()
     }
 
@@ -609,10 +591,7 @@ class FrontlightDialog(
     }
 
     private fun hideBars() {
-        window?.insetsController?.let { c ->
-            c.hide(WindowInsets.Type.systemBars())
-            c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        applyImmersiveFullScreen(window)
     }
 
     private fun buildBackdrop(): FrameLayout {

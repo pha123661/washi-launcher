@@ -17,8 +17,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -125,15 +123,7 @@ class AllAppsDialog(
     }
 
     private fun applyFullScreen() {
-        window?.let { w ->
-            w.setDecorFitsSystemWindows(false)
-            w.statusBarColor = paper
-            w.navigationBarColor = paper
-            w.insetsController?.let { c ->
-                c.hide(WindowInsets.Type.systemBars())
-                c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        }
+        applyImmersiveFullScreen(window, paper)
     }
 
     private fun buildContent(): LinearLayout {

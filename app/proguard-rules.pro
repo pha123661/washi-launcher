@@ -2,5 +2,5 @@
     public static int v(...);
     public static int d(...);
 }
--keep class dev.yael.launcher.MainActivity { *; }
--keep class dev.yael.launcher.IconPickerActivity { *; }
+-keep class io.github.pha123661.washi.MainActivity { *; }
+-keep class io.github.pha123661.washi.IconPickerActivity { *; }

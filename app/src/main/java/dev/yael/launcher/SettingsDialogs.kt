@@ -212,6 +212,11 @@ fun showMonoConfirm(
             super.onStart()
             applyImmersiveFullScreen(window)
         }
+
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            super.onWindowFocusChanged(hasFocus)
+            if (hasFocus) applyImmersiveFullScreen(window)
+        }
     }.show()
 }
 
@@ -287,6 +292,11 @@ fun showMonoInput(
         override fun onStart() {
             super.onStart()
             applyImmersiveFullScreen(window)
+        }
+
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            super.onWindowFocusChanged(hasFocus)
+            if (hasFocus) applyImmersiveFullScreen(window)
         }
     }.show()
 }
@@ -771,7 +781,7 @@ class KeyRecorderDialog(
         header.addView(TextView(host).apply {
             text = "錄製按鍵"
             setTextColor(ink)
-            textSize = 19f
+            textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -966,7 +976,7 @@ class FrontlightDialog(
         header.addView(TextView(host).apply {
             text = "前光"
             setTextColor(ink)
-            textSize = 19f
+            textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })

@@ -34,7 +34,7 @@ data class RenderSlot(
 
 data class MastheadState(
     val timeText: String = "0:00",
-    val dateText: String = "DEC 07",
+    val dateText: String = "DEC 7",
     val batteryPct: Int = 100,
     val charging: Boolean = false,
     val showBattery: Boolean = true,
@@ -834,6 +834,6 @@ class BroadsheetView(
     companion object {
         fun formatTime(is24Hour: Boolean = true): String =
             SimpleDateFormat(if (is24Hour) "H:mm" else "h:mm", Locale.US).format(Date())
-        fun formatDate(): String = SimpleDateFormat("MMM dd", Locale.US).format(Date()).uppercase(Locale.US)
+        fun formatDate(): String = SimpleDateFormat("MMM d", Locale.US).format(Date()).uppercase(Locale.US)
     }
 }

@@ -1,7 +1,6 @@
 package dev.yael.launcher
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -20,6 +19,9 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.KeyEvent
@@ -27,7 +29,6 @@ import android.view.View
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.widget.EditText
 import android.widget.Toast
 import java.io.FileDescriptor
 import java.io.PrintWriter
@@ -62,12 +63,19 @@ class MainActivity : Activity() {
         private const val REQ_PICK_ICON = 1001
         private const val REQ_AUTO_SYNC = 1002
         private const val REQ_ROLE_HOME = 1003
+        private const val DRAWER_RETURN_GRACE_MS = 5_000L
+        private const val LAUNCH_DEBOUNCE_MS = 400L
     }
 
     private lateinit var store: ConfigStore
     private lateinit var catalog: AppCatalog
     private lateinit var hardware: HardwareBridge
     private lateinit var broadsheet: BroadsheetView
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeAllApps: AllAppsDialog? = null
+    private var drawerLaunchElapsedMs: Long = 0L
+    private val dismissDrawerTask = Runnable { dismissActiveAllApps() }
 
     private var config = YaelConfig()
     private val iconCache = HashMap<String, Bitmap?>()
@@ -122,9 +130,10 @@ class MainActivity : Activity() {
             context = this,
             onSlotTap = ::handleSlotTap,
             onSlotLongPress = ::handleSlotLongPress,
+            onSlotSwap = ::swapSlots,
             onUtilityTap = ::handleUtilityTap,
             onUtilityLongPress = ::handleUtilityLongPress,
-            onToolsTap = { AllAppsDialog(this, catalog, config.nightMode).show() },
+            onToolsTap = { openAllApps() },
             onToolsLongPress = { showYaelSettings() }
         )
         setContentView(broadsheet)
@@ -134,6 +143,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 reconcilePinnedPackages()
                 renderAll()
+                activeAllApps?.refreshCatalog()
             }
         }
 
@@ -151,6 +161,16 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        mainHandler.removeCallbacks(dismissDrawerTask)
+        if (drawerLaunchElapsedMs > 0L) {
+            val elapsed = SystemClock.elapsedRealtime() - drawerLaunchElapsedMs
+            drawerLaunchElapsedMs = 0L
+            if (elapsed >= DRAWER_RETURN_GRACE_MS) {
+                dismissActiveAllApps()
+            } else {
+                activeAllApps?.refreshCatalog()
+            }
+        }
         if (!statusReceiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_TICK)
@@ -189,8 +209,19 @@ class MainActivity : Activity() {
         if (hasFocus) applySystemBars()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        dismissActiveAllApps()
+    }
+
     override fun onStop() {
         super.onStop()
+        if (activeAllApps?.isShowing == true && drawerLaunchElapsedMs > 0L) {
+            val remaining = (DRAWER_RETURN_GRACE_MS - (SystemClock.elapsedRealtime() - drawerLaunchElapsedMs))
+                .coerceAtLeast(0L)
+            mainHandler.removeCallbacks(dismissDrawerTask)
+            mainHandler.postDelayed(dismissDrawerTask, remaining)
+        }
         if (statusReceiverRegistered) {
             runCatching { unregisterReceiver(statusReceiver) }
             statusReceiverRegistered = false
@@ -204,6 +235,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(dismissDrawerTask)
+        dismissActiveAllApps()
         catalog.unregisterListener()
         iconCache.values.forEach { it?.recycle() }
         iconCache.clear()
@@ -239,8 +272,39 @@ class MainActivity : Activity() {
                 val uid = UtilityId.fromName(action.removePrefix("util:"), UtilityId.NONE)
                 if (uid != UtilityId.NONE) handleUtilityTap(-1, uid)
             }
-            action == "tools" -> AllAppsDialog(this, catalog, config.nightMode).show()
+            action == "tools" -> openAllApps()
         }
+    }
+
+    fun openAllApps() {
+        dismissActiveAllApps()
+        val dlg = AllAppsDialog(this, catalog, config.nightMode)
+        dlg.setOnDismissListener {
+            if (activeAllApps === dlg) {
+                activeAllApps = null
+                drawerLaunchElapsedMs = 0L
+            }
+        }
+        activeAllApps = dlg
+        dlg.show()
+    }
+
+    fun launchFromDrawer(launch: () -> Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (drawerLaunchElapsedMs > 0L && now - drawerLaunchElapsedMs < LAUNCH_DEBOUNCE_MS) return
+        drawerLaunchElapsedMs = now
+        if (!launch()) {
+            drawerLaunchElapsedMs = 0L
+            notifyError("無法開啟程式")
+        }
+    }
+
+    private fun dismissActiveAllApps() {
+        mainHandler.removeCallbacks(dismissDrawerTask)
+        drawerLaunchElapsedMs = 0L
+        val dlg = activeAllApps
+        activeAllApps = null
+        if (dlg != null && dlg.isShowing) dlg.dismiss()
     }
 
     private fun seedInitialConfig() {
@@ -260,9 +324,14 @@ class MainActivity : Activity() {
         } else {
             listOf(UtilityId.FULL_REFRESH, UtilityId.POLARITY, UtilityId.WIFI)
         }
+        val defaultKeys = linkedMapOf<Int, String>().apply {
+            seeded.getOrNull(0)?.let { put(KeyEvent.KEYCODE_VOLUME_UP, "app:${it.component}") }
+            seeded.getOrNull(1)?.let { put(KeyEvent.KEYCODE_VOLUME_DOWN, "app:${it.component}") }
+        }
         config = config.copy(
             pinned = seeded,
             colophon = defaultColophon,
+            keyBindings = defaultKeys,
             globalIconPack = defaultPack,
             initialized = true
         )
@@ -276,10 +345,52 @@ class MainActivity : Activity() {
             val comp = slot.componentName() ?: return@filter false
             installed.any { it.component == comp || it.packageName == comp.packageName }
         }
-        if (valid.size != config.pinned.size) {
-            config = config.copy(pinned = valid)
+        val supported = availableUtilities().toSet()
+        val sanitizedColophon = config.colophon.map { if (it in supported) it else UtilityId.NONE }
+        val appSlots = valid.filter { !it.component.startsWith("widget:") }
+        val migratedKeys = linkedMapOf<Int, String>()
+        val directSlotTargets = config.keyBindings.values
+            .filter { it.startsWith("slot:") }
+            .mapNotNull { it.removePrefix("slot:").toIntOrNull()?.let { idx -> valid.getOrNull(idx) } }
+            .filterNot { it.component.startsWith("widget:") }
+            .map { "app:${it.component}" }
+            .toMutableSet()
+        for ((code, action) in config.keyBindings) {
+            when {
+                action.startsWith("slot:") -> {
+                    val idx = action.removePrefix("slot:").toIntOrNull()
+                    val direct = idx?.let { valid.getOrNull(it) }?.takeUnless { it.component.startsWith("widget:") }
+                    val target = direct ?: appSlots.firstOrNull { "app:${it.component}" !in directSlotTargets } ?: appSlots.firstOrNull()
+                    target?.let {
+                        val token = "app:${it.component}"
+                        directSlotTargets.add(token)
+                        migratedKeys[code] = token
+                    }
+                }
+                action.startsWith("util:") -> {
+                    val uid = UtilityId.fromName(action.removePrefix("util:"), UtilityId.NONE)
+                    if (uid != UtilityId.NONE && uid in supported) migratedKeys[code] = action
+                }
+                else -> migratedKeys[code] = action
+            }
+        }
+        if (valid.size != config.pinned.size || sanitizedColophon != config.colophon || migratedKeys != config.keyBindings) {
+            config = config.copy(pinned = valid, colophon = sanitizedColophon, keyBindings = migratedKeys)
             store.save(config)
         }
+    }
+
+    fun availableUtilities(): List<UtilityId> = buildList {
+        add(UtilityId.FULL_REFRESH)
+        if (hardware.capabilities.hasMoanLed && hardware.capabilities.suPath != null) {
+            add(UtilityId.FRONTLIGHT)
+        }
+        add(UtilityId.WIFI)
+        if (hardware.capabilities.suPath != null) {
+            add(UtilityId.SLEEP)
+        }
+        add(UtilityId.POLARITY)
+        add(UtilityId.NONE)
     }
 
     private fun reloadIconBitmaps() {
@@ -426,45 +537,45 @@ class MainActivity : Activity() {
             return
         }
         if (slot.component == RenderSlot.WIDGET_CALENDAR) {
-            val actions = arrayOf("調換版面位置", "從首頁移除")
-            AlertDialog.Builder(this)
-                .setTitle("極簡月曆")
-                .setItems(actions) { _, which ->
-                    when (which) {
-                        0 -> showSwapDialog(index)
-                        1 -> unpinApp(slot.component)
-                    }
-                }
-                .show()
+            showMonoMenu(this, config.nightMode, "極簡月曆", listOf("從首頁移除")) {
+                unpinApp(slot.component)
+            }
             return
         }
         val entry = catalog.findByFlatKey(slot.component)
         val title = slot.customLabel ?: entry?.label ?: slot.component
-        val actions = arrayOf(
+        val actions = listOf(
             "更換圖示",
-            "調換版面位置",
             "自訂顯示名稱",
             "從首頁移除釘選",
             "應用程式資訊",
             "解除安裝"
         )
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setItems(actions) { _, which ->
-                when (which) {
-                    0 -> launchIconPicker(index, slot, title)
-                    1 -> showSwapDialog(index)
-                    2 -> showRenameDialog(index, slot, title)
-                    3 -> unpinApp(slot.component)
-                    4 -> entry?.let {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${it.packageName}")))
-                    }
-                    5 -> entry?.let {
-                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${it.packageName}")))
-                    }
+        showMonoMenu(this, config.nightMode, title, actions) { which ->
+            when (which) {
+                0 -> launchIconPicker(index, slot, title)
+                1 -> showRenameDialog(index, slot, title)
+                2 -> unpinApp(slot.component)
+                3 -> entry?.let {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${it.packageName}")))
+                }
+                4 -> entry?.let {
+                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${it.packageName}")))
                 }
             }
-            .show()
+        }
+    }
+
+    private fun swapSlots(fromIdx: Int, toIdx: Int) {
+        if (fromIdx == toIdx) return
+        if (fromIdx !in config.pinned.indices || toIdx !in config.pinned.indices) return
+        val list = config.pinned.toMutableList()
+        val tmp = list[fromIdx]
+        list[fromIdx] = list[toIdx]
+        list[toIdx] = tmp
+        config = config.copy(pinned = list)
+        store.save(config)
+        renderAll()
     }
 
     private fun handleUtilityTap(@Suppress("UNUSED_PARAMETER") slotIdx: Int, utility: UtilityId) {
@@ -578,39 +689,14 @@ class MainActivity : Activity() {
         if (slot.component == RenderSlot.WIDGET_CALENDAR) "極簡月曆"
         else slot.customLabel ?: catalog.findByFlatKey(slot.component)?.label ?: slot.component
 
-    private fun showSwapDialog(fromIdx: Int) {
-        if (config.pinned.size < 2) return
-        val labels = config.pinned.mapIndexed { i, s -> "${i + 1} · ${slotDisplayName(s)}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("與哪一格交換位置？")
-            .setItems(labels) { _, toIdx ->
-                if (toIdx != fromIdx) {
-                    val list = config.pinned.toMutableList()
-                    val tmp = list[fromIdx]
-                    list[fromIdx] = list[toIdx]
-                    list[toIdx] = tmp
-                    config = config.copy(pinned = list)
-                    store.save(config)
-                    renderAll()
-                }
-            }
-            .show()
-    }
-
     private fun showRenameDialog(index: Int, slot: PinnedSlot, current: String) {
-        val input = EditText(this).apply { setText(current) }
-        AlertDialog.Builder(this)
-            .setTitle("自訂名稱（留空恢復原名）")
-            .setView(input)
-            .setPositiveButton("套用") { _, _ ->
-                val list = config.pinned.toMutableList()
-                list[index] = slot.copy(customLabel = input.text.toString().trim().ifEmpty { null })
-                config = config.copy(pinned = list)
-                store.save(config)
-                renderAll()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        showMonoInput(this, config.nightMode, "自訂名稱（留空恢復原名）", initial = current, confirmLabel = "套用") { raw ->
+            val list = config.pinned.toMutableList()
+            list[index] = slot.copy(customLabel = raw.trim().ifEmpty { null })
+            config = config.copy(pinned = list)
+            store.save(config)
+            renderAll()
+        }
     }
 
     fun currentConfig(): YaelConfig = config
@@ -631,9 +717,8 @@ class MainActivity : Activity() {
         store.save(config)
     }
 
-    fun toggleCjkSortOrder() {
-        val next = if (config.cjkSortOrder == CjkSortOrder.ZHUYIN) CjkSortOrder.PINYIN else CjkSortOrder.ZHUYIN
-        config = config.copy(cjkSortOrder = next)
+    fun setCjkSortOrder(order: CjkSortOrder) {
+        config = config.copy(cjkSortOrder = order)
         store.save(config)
     }
 
@@ -728,14 +813,11 @@ class MainActivity : Activity() {
             onDone()
             return
         }
-        val labels = config.pinned.mapIndexed { i, s -> "取代 ${i + 1} · ${slotDisplayName(s)}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("首頁已滿（上限 7 格）")
-            .setItems(labels) { _, which ->
-                pinAppAt(app, which)
-                onDone()
-            }
-            .show()
+        val labels = config.pinned.map { "取代 ${slotDisplayName(it)}" }
+        showMonoMenu(this, config.nightMode, "首頁已滿（上限 7 格）", labels) { which ->
+            pinAppAt(app, which)
+            onDone()
+        }
     }
 
     fun unpinApp(flatKey: String) {
@@ -774,16 +856,14 @@ class MainActivity : Activity() {
 
     fun buildKeyActionChoices(): List<Pair<String, String>> {
         val options = mutableListOf<Pair<String, String>>()
-        config.pinned.forEachIndexed { idx, slot ->
+        config.pinned.forEach { slot ->
             if (!slot.component.startsWith("widget:")) {
-                options += slotDisplayName(slot) to "slot:$idx"
+                options += slotDisplayName(slot) to "app:${slot.component}"
             }
         }
-        options += "全刷" to "util:FULL_REFRESH"
-        options += "前光" to "util:FRONTLIGHT"
-        options += "Wi-Fi" to "util:WIFI"
-        options += "休眠" to "util:SLEEP"
-        options += "反白" to "util:POLARITY"
+        for (uid in availableUtilities()) {
+            if (uid != UtilityId.NONE) options += uid.label to "util:${uid.name}"
+        }
         options += "所有程式" to "tools"
         options += "其他程式" to "__pick_app__"
         return options
@@ -810,39 +890,35 @@ class MainActivity : Activity() {
 
     fun showGlobalIconPackDialog(onUpdated: () -> Unit = {}) {
         val packs = IconPackCodec.discoverIconPacks(this)
-        val labels = (listOf("單字標記（不使用圖示包）") + packs.map { it.label }).toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("選擇預設圖示包")
-            .setItems(labels) { _, which ->
-                val chosenPkg = if (which == 0) null else packs[which - 1].packageName
-                config = config.copy(
-                    globalIconPack = chosenPkg,
-                    pinned = config.pinned.map { it.copy(iconPackPkg = null, iconDrawable = null) }
-                )
-                IconPackCodec.iconsDir(this).listFiles()?.forEach { it.delete() }
-                store.save(config)
-                reloadIconBitmaps()
-                renderAll()
-                onUpdated()
-                if (chosenPkg != null) triggerAutoSyncIcons()
-            }
-            .show()
+        val labels = listOf("單字標記（不使用圖示包）") + packs.map { it.label }
+        val activeIdx = if (config.globalIconPack == null) 0 else packs.indexOfFirst { it.packageName == config.globalIconPack } + 1
+        showMonoMenu(this, config.nightMode, "預設圖示包", labels, activeIndex = activeIdx) { which ->
+            val chosenPkg = if (which == 0) null else packs[which - 1].packageName
+            config = config.copy(
+                globalIconPack = chosenPkg,
+                pinned = config.pinned.map { it.copy(iconPackPkg = null, iconDrawable = null) }
+            )
+            IconPackCodec.iconsDir(this).listFiles()?.forEach { it.delete() }
+            store.save(config)
+            reloadIconBitmaps()
+            renderAll()
+            onUpdated()
+            if (chosenPkg != null) triggerAutoSyncIcons()
+        }
     }
 
     fun showUtilitySlotPicker(slotIndex: Int, onUpdated: () -> Unit = {}) {
-        val all = UtilityId.values()
-        val labels = all.map { it.label }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("底欄按鈕 ${slotIndex + 1}")
-            .setItems(labels) { _, which ->
-                val list = config.colophon.toMutableList()
-                list[slotIndex] = all[which]
-                config = config.copy(colophon = list)
-                store.save(config)
-                renderAll()
-                onUpdated()
-            }
-            .show()
+        val supported = availableUtilities()
+        val labels = supported.map { it.label }
+        val activeIdx = supported.indexOf(config.colophon[slotIndex])
+        showMonoMenu(this, config.nightMode, "底欄按鈕 ${slotIndex + 1}", labels, activeIndex = activeIdx) { which ->
+            val list = config.colophon.toMutableList()
+            list[slotIndex] = supported[which]
+            config = config.copy(colophon = list)
+            store.save(config)
+            renderAll()
+            onUpdated()
+        }
     }
 
     override fun dump(prefix: String, fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {

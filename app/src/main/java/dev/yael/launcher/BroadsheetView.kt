@@ -52,6 +52,7 @@ class BroadsheetView(
     context: Context,
     private val onSlotTap: (Int) -> Unit,
     private val onSlotLongPress: (Int) -> Unit,
+    private val onSlotSwap: (Int, Int) -> Unit,
     private val onUtilityTap: (Int, UtilityId) -> Unit,
     private val onUtilityLongPress: (Int, UtilityId) -> Unit,
     private val onToolsTap: () -> Unit,
@@ -72,6 +73,8 @@ class BroadsheetView(
     private var colophonRects: List<Rect> = emptyList()
 
     private var pressedSlotIdx: Int = -1
+    private var dragSourceIdx: Int = -1
+    private var dragTargetIdx: Int = -1
     private var pressedColophonIdx: Int = -1
     private var longPressFired = false
     private var touchDownX = 0f
@@ -83,9 +86,18 @@ class BroadsheetView(
         if (pressedSlotIdx >= 0) {
             longPressFired = true
             val idx = pressedSlotIdx
-            pressedSlotIdx = -1
-            invalidate()
-            onSlotLongPress(idx)
+            val item = slots.getOrNull(idx)
+            if (item?.slot != null) {
+                // Enter drag-or-release-for-menu state with unmistakable 1-bit double-frame feedback.
+                dragSourceIdx = idx
+                dragTargetIdx = idx
+                pressedSlotIdx = -1
+                invalidate()
+            } else {
+                pressedSlotIdx = -1
+                invalidate()
+                onSlotLongPress(idx)
+            }
             return@Runnable
         }
         if (pressedColophonIdx >= 0) {
@@ -142,9 +154,11 @@ class BroadsheetView(
     }
 
     fun clearPress() {
-        if (pressedSlotIdx != -1 || pressedColophonIdx != -1) {
+        if (pressedSlotIdx != -1 || pressedColophonIdx != -1 || dragSourceIdx != -1 || dragTargetIdx != -1) {
             pressedSlotIdx = -1
             pressedColophonIdx = -1
+            dragSourceIdx = -1
+            dragTargetIdx = -1
             invalidate()
         }
     }
@@ -298,7 +312,9 @@ class BroadsheetView(
         for (i in cellRects.indices) {
             val (rect, tier) = cellRects[i]
             val item = slots.getOrNull(i)
-            val inverted = (i == pressedSlotIdx)
+            val isDragSrc = (i == dragSourceIdx)
+            val isDragDropTarget = (dragSourceIdx >= 0 && i == dragTargetIdx && i != dragSourceIdx)
+            val inverted = (i == pressedSlotIdx) || isDragDropTarget
             val cellBg = if (inverted) ink else paper
             val cellFg = if (inverted) paper else ink
 
@@ -309,6 +325,12 @@ class BroadsheetView(
                 item == null || item.slot == null -> drawFillerCell(canvas, rect, cellFg)
                 item.isCalendarWidget -> drawCalendarWidgetCell(canvas, rect, cellBg, cellFg)
                 else -> drawAppCell(canvas, rect, tier, item, cellFg)
+            }
+
+            if (isDragSrc) {
+                rulePaint.color = ink
+                rulePaint.strokeWidth = 8f
+                canvas.drawRect(rect.left + 8f, rect.top + 8f, rect.right - 8f, rect.bottom - 8f, rulePaint)
             }
         }
 
@@ -364,13 +386,10 @@ class BroadsheetView(
             val dayW = textPaint.measureText(dayStr)
 
             val metaLeft = leftX + dayW + padX * 0.65f
-            textPaint.typeface = boldSans
+            textPaint.typeface = mediumSans
             textPaint.textSize = (rect.height() * 0.13f).coerceIn(22f, 34f)
-            canvas.drawText(weekday, metaLeft, rect.centerY() - 8f, textPaint)
-            textPaint.typeface = regularSans
-            textPaint.textSize = (rect.height() * 0.11f).coerceIn(19f, 28f)
             val fmSub = textPaint.fontMetrics
-            canvas.drawText(monthYear, metaLeft, rect.centerY() - fmSub.ascent + 8f, textPaint)
+            canvas.drawText(monthYear, metaLeft, rect.centerY() - (fmSub.ascent + fmSub.descent) / 2f, textPaint)
 
             // Current week Sun..Sat strip on right half
             val stripLeft = rect.left + rect.width() * 0.50f
@@ -431,7 +450,7 @@ class BroadsheetView(
             return
         }
 
-        // Vertical cell (HERO / MEDIUM): Header (Month + Weekday) + minimal 7-col calendar grid
+        // Vertical cell (HERO / MEDIUM): Month header + minimal 7-col calendar grid (no redundant weekday label)
         val innerL = (rect.left + padX).toFloat()
         val innerR = (rect.right - padX).toFloat()
         val innerW = innerR - innerL
@@ -443,11 +462,6 @@ class BroadsheetView(
         val fmH = textPaint.fontMetrics
         val headerY = rect.top + padY - fmH.ascent
         canvas.drawText(monthYear, innerL, headerY, textPaint)
-
-        textPaint.typeface = regularSans
-        textPaint.textAlign = Paint.Align.RIGHT
-        textPaint.textSize = (rect.width() * 0.048f).coerceIn(20f, 30f)
-        canvas.drawText(weekday, innerR, headerY, textPaint)
 
         val ruleY = headerY + fmH.descent + 16f
         rulePaint.color = fg
@@ -739,6 +753,15 @@ class BroadsheetView(
                 }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (dragSourceIdx >= 0) {
+                    val hovered = cellRects.indexOfFirst { it.first.contains(x, y) }
+                    val validTarget = if (hovered >= 0 && slots.getOrNull(hovered)?.slot != null) hovered else dragSourceIdx
+                    if (validTarget != dragTargetIdx) {
+                        dragTargetIdx = validTarget
+                        invalidate()
+                    }
+                    return true
+                }
                 if (Math.hypot((event.x - touchDownX).toDouble(), (event.y - touchDownY).toDouble()) > touchSlop) {
                     removeCallbacks(longPressRunnable)
                     clearPress()
@@ -750,6 +773,20 @@ class BroadsheetView(
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPressRunnable)
+                if (dragSourceIdx >= 0) {
+                    val src = dragSourceIdx
+                    val dst = dragTargetIdx
+                    dragSourceIdx = -1
+                    dragTargetIdx = -1
+                    longPressFired = false
+                    invalidate()
+                    if (dst >= 0 && dst != src) {
+                        onSlotSwap(src, dst)
+                    } else {
+                        onSlotLongPress(src)
+                    }
+                    return true
+                }
                 if (longPressFired) {
                     longPressFired = false
                     return true

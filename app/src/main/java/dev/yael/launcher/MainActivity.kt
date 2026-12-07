@@ -19,6 +19,9 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.KeyEvent
@@ -60,12 +63,19 @@ class MainActivity : Activity() {
         private const val REQ_PICK_ICON = 1001
         private const val REQ_AUTO_SYNC = 1002
         private const val REQ_ROLE_HOME = 1003
+        private const val DRAWER_RETURN_GRACE_MS = 5_000L
+        private const val LAUNCH_DEBOUNCE_MS = 400L
     }
 
     private lateinit var store: ConfigStore
     private lateinit var catalog: AppCatalog
     private lateinit var hardware: HardwareBridge
     private lateinit var broadsheet: BroadsheetView
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeAllApps: AllAppsDialog? = null
+    private var drawerLaunchElapsedMs: Long = 0L
+    private val dismissDrawerTask = Runnable { dismissActiveAllApps() }
 
     private var config = YaelConfig()
     private val iconCache = HashMap<String, Bitmap?>()
@@ -123,7 +133,7 @@ class MainActivity : Activity() {
             onSlotSwap = ::swapSlots,
             onUtilityTap = ::handleUtilityTap,
             onUtilityLongPress = ::handleUtilityLongPress,
-            onToolsTap = { AllAppsDialog(this, catalog, config.nightMode).show() },
+            onToolsTap = { openAllApps() },
             onToolsLongPress = { showYaelSettings() }
         )
         setContentView(broadsheet)
@@ -133,6 +143,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 reconcilePinnedPackages()
                 renderAll()
+                activeAllApps?.refreshCatalog()
             }
         }
 
@@ -150,6 +161,16 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        mainHandler.removeCallbacks(dismissDrawerTask)
+        if (drawerLaunchElapsedMs > 0L) {
+            val elapsed = SystemClock.elapsedRealtime() - drawerLaunchElapsedMs
+            drawerLaunchElapsedMs = 0L
+            if (elapsed >= DRAWER_RETURN_GRACE_MS) {
+                dismissActiveAllApps()
+            } else {
+                activeAllApps?.refreshCatalog()
+            }
+        }
         if (!statusReceiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_TICK)
@@ -188,8 +209,19 @@ class MainActivity : Activity() {
         if (hasFocus) applySystemBars()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        dismissActiveAllApps()
+    }
+
     override fun onStop() {
         super.onStop()
+        if (activeAllApps?.isShowing == true && drawerLaunchElapsedMs > 0L) {
+            val remaining = (DRAWER_RETURN_GRACE_MS - (SystemClock.elapsedRealtime() - drawerLaunchElapsedMs))
+                .coerceAtLeast(0L)
+            mainHandler.removeCallbacks(dismissDrawerTask)
+            mainHandler.postDelayed(dismissDrawerTask, remaining)
+        }
         if (statusReceiverRegistered) {
             runCatching { unregisterReceiver(statusReceiver) }
             statusReceiverRegistered = false
@@ -203,6 +235,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(dismissDrawerTask)
+        dismissActiveAllApps()
         catalog.unregisterListener()
         iconCache.values.forEach { it?.recycle() }
         iconCache.clear()
@@ -238,8 +272,39 @@ class MainActivity : Activity() {
                 val uid = UtilityId.fromName(action.removePrefix("util:"), UtilityId.NONE)
                 if (uid != UtilityId.NONE) handleUtilityTap(-1, uid)
             }
-            action == "tools" -> AllAppsDialog(this, catalog, config.nightMode).show()
+            action == "tools" -> openAllApps()
         }
+    }
+
+    fun openAllApps() {
+        dismissActiveAllApps()
+        val dlg = AllAppsDialog(this, catalog, config.nightMode)
+        dlg.setOnDismissListener {
+            if (activeAllApps === dlg) {
+                activeAllApps = null
+                drawerLaunchElapsedMs = 0L
+            }
+        }
+        activeAllApps = dlg
+        dlg.show()
+    }
+
+    fun launchFromDrawer(launch: () -> Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (drawerLaunchElapsedMs > 0L && now - drawerLaunchElapsedMs < LAUNCH_DEBOUNCE_MS) return
+        drawerLaunchElapsedMs = now
+        if (!launch()) {
+            drawerLaunchElapsedMs = 0L
+            notifyError("無法開啟程式")
+        }
+    }
+
+    private fun dismissActiveAllApps() {
+        mainHandler.removeCallbacks(dismissDrawerTask)
+        drawerLaunchElapsedMs = 0L
+        val dlg = activeAllApps
+        activeAllApps = null
+        if (dlg != null && dlg.isShowing) dlg.dismiss()
     }
 
     private fun seedInitialConfig() {

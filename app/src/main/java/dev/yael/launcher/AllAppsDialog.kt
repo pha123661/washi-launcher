@@ -260,16 +260,17 @@ class AllAppsDialog(
                 }
             }
             val yaelBtn = colophonAction("YAEL 設定") {
-                dismiss()
                 host.showYaelSettings()
+                dismiss()
             }
             val divider = View(host).apply {
                 setBackgroundColor(ink)
                 layoutParams = LinearLayout.LayoutParams(2, ViewGroup.LayoutParams.MATCH_PARENT)
             }
             val sysBtn = colophonAction("系統設定") {
-                dismiss()
-                runCatching { host.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                host.launchFromDrawer {
+                    runCatching { host.startActivity(Intent(Settings.ACTION_SETTINGS)) }.isSuccess
+                }
             }
             colophon.addView(yaelBtn)
             colophon.addView(divider)
@@ -318,6 +319,12 @@ class AllAppsDialog(
         AppSortMode.NAME_DESC -> "⇅ Z–A ▾"
         AppSortMode.PINNED_FIRST -> "⇅ 釘選 ▾"
         AppSortMode.RECENT_INSTALL -> "⇅ 最新 ▾"
+    }
+
+    fun refreshCatalog() {
+        if (!isShowing) return
+        allApps = catalog.loadAll(forceRefresh = true)
+        applyList()
     }
 
     private fun applyList() {
@@ -399,8 +406,7 @@ class AllAppsDialog(
                 row.addView(starBtn)
                 row.addView(manageBtn)
                 row.setOnClickListener {
-                    dismiss()
-                    catalog.launch(app.component)
+                    host.launchFromDrawer { catalog.launch(app.component) }
                 }
                 row.setOnLongClickListener {
                     showAppActions(app, isHidden)
@@ -437,15 +443,17 @@ class AllAppsDialog(
                     host.toggleHiddenPackage(app.packageName)
                     applyList()
                 }
-                1 -> {
-                    dismiss()
-                    host.startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
-                    )
+                1 -> host.launchFromDrawer {
+                    runCatching {
+                        host.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                        )
+                    }.isSuccess
                 }
-                2 -> {
-                    dismiss()
-                    host.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
+                2 -> host.launchFromDrawer {
+                    runCatching {
+                        host.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
+                    }.isSuccess
                 }
             }
         }

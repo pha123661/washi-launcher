@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "yael"
+rootProject.name = "washi-launcher"
 include(":app")

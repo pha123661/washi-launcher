@@ -10,7 +10,7 @@
         android:allowBackup="false"
         android:hardwareAccelerated="false"
         android:icon="@drawable/ic_yael"
-        android:label="YAEL"
+        android:label="Washi Launcher"
         android:theme="@style/YaelTheme">
 
         <activity

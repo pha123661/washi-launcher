@@ -259,7 +259,7 @@ class AllAppsDialog(
                     topMargin = dp(6)
                 }
             }
-            val yaelBtn = colophonAction("YAEL 設定") {
+            val yaelBtn = colophonAction("Washi 設定") {
                 host.showYaelSettings()
                 dismiss()
             }

@@ -948,7 +948,7 @@ class MainActivity : Activity() {
 
     override fun dump(prefix: String, fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {
         super.dump(prefix, fd, writer, args)
-        writer.println("${prefix}YAEL Diagnostics:")
+        writer.println("${prefix}Washi Launcher Diagnostics:")
         writer.println("${prefix}  pinnedCount=${config.pinned.size}, nightMode=${config.nightMode}, pack=${config.globalIconPack}")
         config.pinned.forEachIndexed { i, s ->
             writer.println("${prefix}  slot[$i]=${s.component} label=${s.customLabel} icon=${s.iconPackPkg}/${s.iconDrawable}")

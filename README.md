@@ -3,7 +3,7 @@
 **給墨水屏閱讀器的極簡黑白桌面。像和紙一樣安靜、純粹。**
 
 <p align="center">
-  <img src="docs/home.png" alt="Washi Launcher 首頁" width="440"/>
+  <img src="docs/home.png" alt="Washi Launcher 首頁" width="520"/>
   <br/>
   <sub>截圖使用 <a href="https://github.com/Arcticons-Team/Arcticons">Arcticons Day/Night</a> 圖示包。</sub>
 </p>

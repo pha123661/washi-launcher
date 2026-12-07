@@ -935,7 +935,8 @@ class MainActivity : Activity() {
         val supported = availableUtilities()
         val labels = supported.map { it.label }
         val activeIdx = supported.indexOf(config.colophon[slotIndex])
-        showMonoMenu(this, config.nightMode, "底欄按鈕 ${slotIndex + 1}", labels, activeIndex = activeIdx) { which ->
+        val posLabel = listOf("左", "中", "右").getOrElse(slotIndex) { "${slotIndex + 1}" }
+        showMonoMenu(this, config.nightMode, "底欄按鈕 · $posLabel", labels, activeIndex = activeIdx) { which ->
             val list = config.colophon.toMutableList()
             list[slotIndex] = supported[which]
             config = config.copy(colophon = list)

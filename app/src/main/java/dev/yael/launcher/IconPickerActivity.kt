@@ -25,6 +25,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -235,7 +236,7 @@ class IconPickerActivity : Activity() {
         }
         packButton = monoButton("載入圖示包…") { showPackSelector() }
         val searchBox = EditText(this).apply {
-            hint = "搜尋關鍵字 (如 book / manga)"
+            hint = "搜尋關鍵字（如 book / manga）"
             setTextColor(ink)
             setHintTextColor(muted)
             textSize = 15f
@@ -344,7 +345,7 @@ class IconPickerActivity : Activity() {
                 allNames = names
                 filteredNames = names
                 page = 0
-                statusText.text = "${pack.label} · 共 ${names.size} 個圖示"
+                statusText.text = "${pack.label} · 共 ${String.format(Locale.US, "%,d", names.size)} 個圖示"
                 renderPage()
             }
         }
@@ -354,7 +355,7 @@ class IconPickerActivity : Activity() {
         val q = query.trim().lowercase()
         filteredNames = if (q.isEmpty()) allNames else allNames.filter { it.lowercase().contains(q) }
         page = 0
-        statusText.text = "${currentPack?.label.orEmpty()} · 符合 ${filteredNames.size} / ${allNames.size}"
+        statusText.text = "${currentPack?.label.orEmpty()} · 符合 ${String.format(Locale.US, "%,d", filteredNames.size)} / ${String.format(Locale.US, "%,d", allNames.size)}"
         renderPage()
     }
 

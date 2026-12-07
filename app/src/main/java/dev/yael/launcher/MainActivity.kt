@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -23,6 +24,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.View
@@ -84,6 +86,13 @@ class MainActivity : Activity() {
     private var pendingIconSlotIndex: Int = -1
     private var statusReceiverRegistered = false
     private var wifiCallbackRegistered = false
+    private var timeFormatObserverRegistered = false
+
+    private val timeFormatObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            refreshMasthead(null)
+        }
+    }
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -175,12 +184,23 @@ class MainActivity : Activity() {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_TICK)
                 addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(Intent.ACTION_BATTERY_CHANGED)
                 addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
                 addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
             }
             registerReceiver(statusReceiver, filter)
             statusReceiverRegistered = true
+        }
+        if (!timeFormatObserverRegistered) {
+            runCatching {
+                contentResolver.registerContentObserver(
+                    Settings.System.getUriFor(Settings.System.TIME_12_24),
+                    false,
+                    timeFormatObserver
+                )
+                timeFormatObserverRegistered = true
+            }
         }
         if (!wifiCallbackRegistered) {
             runCatching {
@@ -225,6 +245,10 @@ class MainActivity : Activity() {
         if (statusReceiverRegistered) {
             runCatching { unregisterReceiver(statusReceiver) }
             statusReceiverRegistered = false
+        }
+        if (timeFormatObserverRegistered) {
+            runCatching { contentResolver.unregisterContentObserver(timeFormatObserver) }
+            timeFormatObserverRegistered = false
         }
         if (wifiCallbackRegistered) {
             runCatching {
@@ -423,7 +447,7 @@ class MainActivity : Activity() {
         val wifiNow = hardware.isWifiEnabled()
         if (!wifiNow) wifiSsid = null
         masthead = masthead.copy(
-            timeText = BroadsheetView.formatTime(),
+            timeText = BroadsheetView.formatTime(DateFormat.is24HourFormat(this)),
             dateText = BroadsheetView.formatDate(),
             batteryPct = (level * 100) / scale,
             charging = charging,

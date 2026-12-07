@@ -4,15 +4,29 @@ plugins {
 }
 
 android {
-    namespace = "dev.yael.launcher"
+    namespace = "io.github.pha123661.washi"
     compileSdk = 30
 
     defaultConfig {
-        applicationId = "dev.yael.launcher"
+        applicationId = "io.github.pha123661.washi"
         minSdk = 26
         targetSdk = 30
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 10000
+        versionName = (findProperty("versionName") as String?) ?: "1.0.0"
+    }
+
+    val releaseKeystorePath = System.getenv("WASHI_KEYSTORE_PATH")
+    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = System.getenv("WASHI_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("WASHI_KEY_ALIAS")
+                keyPassword = System.getenv("WASHI_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -23,7 +37,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

@@ -1,4 +1,4 @@
-package dev.yael.launcher
+package io.github.pha123661.washi
 
 import android.app.Activity
 import android.content.ComponentName

@@ -2,6 +2,8 @@
 
 **給墨水屏閱讀器的極簡黑白桌面。像和紙一樣安靜、純粹。**
 
+**[下載最新 APK（GitHub Releases）](https://github.com/pha123661/washi-launcher/releases/latest)**
+
 <p align="center">
   <img src="docs/home.png" alt="Washi Launcher 首頁" width="520"/>
   <br/>

@@ -1,6 +1,5 @@
 package dev.yael.launcher
 
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
@@ -14,6 +13,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -78,6 +78,8 @@ class AllAppsDialog(
     private var visibleApps: List<AppEntry> = emptyList()
     private var showHidden: Boolean = isPickMode
     private var page = 0
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
 
     private lateinit var sortBtn: Button
     private lateinit var hiddenBtn: LinearLayout
@@ -120,6 +122,27 @@ class AllAppsDialog(
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.action) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = ev.x
+                swipeDownY = ev.y
+            }
+            MotionEvent.ACTION_UP -> {
+                val dx = ev.x - swipeDownX
+                val dy = ev.y - swipeDownY
+                if (Math.abs(dx) > dp(60) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                    if (dx < 0) nextPage() else prevPage()
+                    return true
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun applyFullScreen() {
@@ -284,16 +307,10 @@ class AllAppsDialog(
     }
 
     private fun showSortPicker() {
-        val modes = AppSortMode.values()
-        val labels = modes.map { it.label }.toTypedArray()
-        AlertDialog.Builder(host)
-            .setTitle("排序方式")
-            .setItems(labels) { _, which ->
-                host.setAppSortMode(modes[which])
-                page = 0
-                applyList()
-            }
-            .show()
+        showSortSheet(host) {
+            page = 0
+            applyList()
+        }
     }
 
     private fun compactSortLabel(mode: AppSortMode): String = when (mode) {
@@ -409,32 +426,29 @@ class AllAppsDialog(
     }
 
     private fun showAppActions(app: AppEntry, isHidden: Boolean) {
-        val actions = arrayOf(
+        val actions = listOf(
             if (isHidden) "取消隱藏" else "隱藏此程式",
             "應用程式資訊",
             "解除安裝"
         )
-        AlertDialog.Builder(host)
-            .setTitle("${app.label}\n${app.packageName}")
-            .setItems(actions) { _, which ->
-                when (which) {
-                    0 -> {
-                        host.toggleHiddenPackage(app.packageName)
-                        applyList()
-                    }
-                    1 -> {
-                        dismiss()
-                        host.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
-                        )
-                    }
-                    2 -> {
-                        dismiss()
-                        host.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
-                    }
+        showMonoMenu(host, nightMode, app.label, actions, subtitle = app.packageName) { which ->
+            when (which) {
+                0 -> {
+                    host.toggleHiddenPackage(app.packageName)
+                    applyList()
+                }
+                1 -> {
+                    dismiss()
+                    host.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                    )
+                }
+                2 -> {
+                    dismiss()
+                    host.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
                 }
             }
-            .show()
+        }
     }
 
     private fun monoButton(label: String, onClick: () -> Unit): Button =

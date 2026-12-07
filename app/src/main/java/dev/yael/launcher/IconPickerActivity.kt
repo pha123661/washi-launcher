@@ -17,6 +17,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -54,6 +55,8 @@ class IconPickerActivity : Activity() {
     private var allNames: List<String> = emptyList()
     private var filteredNames: List<String> = emptyList()
     private var page = 0
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
 
     private var nightMode = false
     private val paper get() = if (nightMode) Color.BLACK else Color.WHITE
@@ -99,6 +102,11 @@ class IconPickerActivity : Activity() {
         if (hasFocus) applyFullScreen()
     }
 
+    @Deprecated("Reclaim isolated picker process on back")
+    override fun onBackPressed() {
+        finishClean(RESULT_CANCELED)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_PAGE_UP -> {
@@ -127,6 +135,34 @@ class IconPickerActivity : Activity() {
             return true
         }
         return super.onKeyUp(keyCode, event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.action) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = ev.x
+                swipeDownY = ev.y
+            }
+            MotionEvent.ACTION_UP -> {
+                val dx = ev.x - swipeDownX
+                val dy = ev.y - swipeDownY
+                if (Math.abs(dx) > dp(60) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                    val totalPages = ((filteredNames.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
+                    if (dx < 0 && page + 1 < totalPages) {
+                        page++
+                        renderPage()
+                    } else if (dx > 0 && page > 0) {
+                        page--
+                        renderPage()
+                    }
+                    return true
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun applyFullScreen() {
@@ -290,11 +326,11 @@ class IconPickerActivity : Activity() {
 
     private fun showPackSelector() {
         if (packs.isEmpty()) return
-        val labels = packs.map { it.label }.toTypedArray()
-        android.app.AlertDialog.Builder(this)
-            .setTitle("選擇圖示包")
-            .setItems(labels) { _, which -> selectPack(packs[which]) }
-            .show()
+        val labels = packs.map { it.label }
+        val activeIdx = packs.indexOfFirst { it.packageName == currentPack?.packageName }
+        showMonoMenu(this, nightMode, "選擇圖示包", labels, activeIndex = activeIdx) { which ->
+            selectPack(packs[which])
+        }
     }
 
     private fun selectPack(pack: IconPackInfo) {
